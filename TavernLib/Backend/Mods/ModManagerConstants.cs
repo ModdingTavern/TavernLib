@@ -5,7 +5,13 @@ namespace TavernLib.Backend.Mods;
 
 public static class ModManagerConstants
 {
-    public const string DefaultRepo = "https://raw.githubusercontent.com/ModdingTavern/TavernMods/main";
+    // Twin of repos.py's OFFICIAL_REPOS: the Modding Tavern's own sources, highest priority first (the mod
+    // site, then the TavernMods repo it took over from). Always on, and they beat any other source.
+    public static readonly string[] OfficialRepos =
+    [
+        "https://mods.townshiptale.dev",
+        "https://raw.githubusercontent.com/ModdingTavern/TavernMods/main",
+    ];
 
     public const string TargetClientWindows = "client_windows";
     public const string TargetServer = "server";
@@ -22,7 +28,15 @@ public static class ModManagerConstants
     // A trailing slash is not a different repo.
     public static string NormalizeUrl(string url) => (url ?? "").TrimEnd('/');
 
-    public static bool IsDefaultRepo(string url) => NormalizeUrl(url) == NormalizeUrl(DefaultRepo);
+    // Twin of repos.py's _official_rank: a source's place in OfficialRepos, or OfficialRepos.Length for any
+    // other source. Lower wins.
+    public static int OfficialRank(string url)
+    {
+        var i = Array.FindIndex(OfficialRepos, u => NormalizeUrl(u) == NormalizeUrl(url));
+        return i < 0 ? OfficialRepos.Length : i;
+    }
+
+    public static bool IsOfficialRepo(string url) => OfficialRank(url) < OfficialRepos.Length;
 }
 
 public static class ModPaths

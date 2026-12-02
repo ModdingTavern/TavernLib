@@ -59,7 +59,7 @@ public static class ModsCommandModule
         config.ReadFromFile();
         var repos = config.LastRead.Repos ??= new(); // "repos": null in a hand-edited file
         var shorthand = RepoShorthand(url);
-        if (IsDefaultRepo(url) || repos.Values.Any(v => NormalizeUrl(v) == url))
+        if (IsOfficialRepo(url) || repos.Values.Any(v => NormalizeUrl(v) == url))
             return "That repository is already registered.";
         if (repos.TryGetValue(shorthand, out var existingUrl))
             return $"'{shorthand}' is already registered pointing at a different URL ({existingUrl}); remove it from mod_repos.json first if you want to repoint it.";

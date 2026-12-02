@@ -12,7 +12,7 @@ public class TrustedRepos
     [JsonProperty("repos")] public Dictionary<string, string> Repos { get; set; } = new();
 
     public List<string> EffectiveRepoUrls() =>
-        [ModManagerConstants.DefaultRepo, .. Repos?.Values.Where(u => !ModManagerConstants.IsDefaultRepo(u)) ?? []];
+        [.. ModManagerConstants.OfficialRepos, .. Repos?.Values.Where(u => !ModManagerConstants.IsOfficialRepo(u)) ?? []];
 }
 
 public class TrustedReposConfig(string filePath) : ServerConfigFile<TrustedRepos>(filePath);

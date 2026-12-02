@@ -53,12 +53,11 @@ public class ModIndex : List<ModSummary>
         Withdrawn.AddRange(withdrawn ?? []);
     }
 
-    // Twin of repos.py's withdrawal_for without a source: the default source's entry wins, then the first.
-    public ModWithdrawal WithdrawalOf(string modId, string version)
-    {
-        var ws = Withdrawn.Where(w => w.ModId == modId && w.Version == version).ToList();
-        return ws.FirstOrDefault(w => IsDefaultRepo(w.SourceRepo)) ?? ws.FirstOrDefault();
-    }
+    // Twin of repos.py's withdrawal_for without a source: the official sources' entries win in priority
+    // order, then the first source's.
+    public ModWithdrawal WithdrawalOf(string modId, string version) =>
+        Withdrawn.Where(w => w.ModId == modId && w.Version == version)
+            .OrderBy(w => OfficialRank(w.SourceRepo)).FirstOrDefault();   // OrderBy is stable
 
     // Twin of repos.py's clashes: the pairs that apply among versions (id -> version), each once. An
     // unreadable version counts as below any bound.
@@ -78,13 +77,13 @@ public class ModIndex : List<ModSummary>
     }
 
     // Twin of repos.py's replacement_of_unlisted: for an id named without a source (a dependency, a modlist
-    // entry), only when no source lists the id and one lists its replacement. The default source's entry
-    // wins, then the first source's.
+    // entry), only when no source lists the id and one lists its replacement. The official sources' entries
+    // win in priority order, then the first source's.
     public static ModReplacement ReplacementOfUnlisted(IReadOnlyList<ModSummary> index, string modId)
     {
         if (index.Any(s => s.Id == modId)) return null;
         var reps = (index as ModIndex)?.Replaced.Where(r => r.OldId == modId).ToList() ?? [];
-        var rep = reps.FirstOrDefault(r => IsDefaultRepo(r.SourceRepo)) ?? reps.FirstOrDefault();
+        var rep = reps.OrderBy(r => OfficialRank(r.SourceRepo)).FirstOrDefault();   // OrderBy is stable
         return rep != null && index.Any(s => s.Id == rep.By) ? rep : null;
     }
 }
@@ -212,21 +211,21 @@ public class ModRepoClient(NativeHttp http, List<string> repos, DateTime? deadli
     // Twin of repos.py's fetch_indexes.
     public ModIndex FetchIndexes()
     {
-        var merged = new Dictionary<(string, int), (ModSummary Summary, bool FromDefault)>();
+        var merged = new Dictionary<(string, int), (ModSummary Summary, int Rank)>();
         var replaced = new List<ModReplacement>();
         var incompatible = new List<ModIncompatibility>();
         var withdrawn = new List<ModWithdrawal>();
         foreach (var baseUrl in repos)
         {
-            var fromDefault = IsDefaultRepo(baseUrl);
+            var rank = OfficialRank(baseUrl);
             var (rows, reps, incs, gone) = FetchRepoIndex(baseUrl);
             replaced.AddRange(reps);
             incompatible.AddRange(incs);
             withdrawn.AddRange(gone);
             foreach (var s in rows)
-                if (!merged.TryGetValue((s.Id, s.Major), out var cur) || (fromDefault && !cur.FromDefault)
-                    || (fromDefault == cur.FromDefault && s.Highest > cur.Summary.Highest))
-                    merged[(s.Id, s.Major)] = (s, fromDefault);
+                if (!merged.TryGetValue((s.Id, s.Major), out var cur) || rank < cur.Rank
+                    || (rank == cur.Rank && s.Highest > cur.Summary.Highest))
+                    merged[(s.Id, s.Major)] = (s, rank);
         }
         return new ModIndex(merged.Values.Select(v => v.Summary), replaced, incompatible, withdrawn);
     }
