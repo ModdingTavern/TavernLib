@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using HarmonyLib;
+using MelonLoader;
 using UnityEngine;
 
 namespace TavernLib.Patches;
@@ -43,6 +44,11 @@ public static class AltaCutoff
         ("Alta.Voice.VivoxManager", "LoginVivoxClient", 0),
     };
 
+    private static MelonPreferences_Entry<bool> _on;
+
+    // UserData/MelonPreferences.cfg, [TavernLib] BlockAlta. For debugging; read once at startup.
+    public static bool On => _on?.Value ?? true;
+
     private static readonly Dictionary<MethodBase, object> Answers = new();
     private static readonly HashSet<string> Seen = new();
 
@@ -56,6 +62,13 @@ public static class AltaCutoff
 
     public static void Apply(HarmonyLib.Harmony harmony)
     {
+        _on = MelonPreferences.CreateCategory("TavernLib").CreateEntry("BlockAlta", true,
+            description: "Cut the game off from Alta's services. Turn off only for debugging; needs a restart.");
+        if (!On)
+        {
+            TavernLogger.Warn("Alta cutoff is off (BlockAlta = false): the game will contact Alta's old hosts.");
+            return;
+        }
         foreach (var (type, method, args) in Calls)
         {
             var target = AccessTools.TypeByName(type)?.GetMethods(AccessTools.allDeclared)
@@ -94,6 +107,7 @@ public static class AltaCutoff
     // Native code sends these, so they can only be switched off. Needs the engine running.
     public static void SwitchOffUnityAnalytics()
     {
+        if (!On) return;
         Set("UnityEngine.Analytics.Analytics, UnityEngine.UnityAnalyticsModule", "enabled", false);
         Set("UnityEngine.Analytics.Analytics, UnityEngine.UnityAnalyticsModule", "deviceStatsEnabled", false);
         Set("UnityEngine.Analytics.Analytics, UnityEngine.UnityAnalyticsModule", "limitUserTracking", true);
