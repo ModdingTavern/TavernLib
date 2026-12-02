@@ -160,7 +160,7 @@ public static class ModReconciler
         }
 
         // An entry for an exact withdrawn version means that major's latest, else the mod's latest. The index
-        // never lists a withdrawn version, so the latest never is one.
+        // never lists a withdrawn version, so the latest never is one. Twin of repos.py's unwithdrawn.
         private (string Id, string PinnedVersion) Unwithdraw((string Id, string PinnedVersion) entry)
         {
             if (entry.PinnedVersion == null || Index.WithdrawalOf(entry.Id, entry.PinnedVersion) is not { } gone)
