@@ -62,8 +62,10 @@ public static class AltaCutoff
 
     public static void Apply(HarmonyLib.Harmony harmony)
     {
-        _on = MelonPreferences.CreateCategory("TavernLib").CreateEntry("BlockAlta", true,
+        var prefs = MelonPreferences.CreateCategory("TavernLib");
+        _on = prefs.CreateEntry("BlockAlta", true,
             description: "Cut the game off from Alta's services. Turn off only for debugging; needs a restart.");
+        prefs.SaveToFile(false); // so the setting is in the file to find, even if the game never quits cleanly
         if (!On)
         {
             TavernLogger.Warn("Alta cutoff is off (BlockAlta = false): the game will contact Alta's old hosts.");
