@@ -1,11 +1,14 @@
-﻿using System.ComponentModel;
+﻿using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Alta.Console;
 using HarmonyLib;
+using Newtonsoft.Json;
 
 namespace TavernLib.Patches;
 
@@ -52,5 +55,47 @@ public static class CommandResultPatches
         var result = await pending;
         if (result?.Exception is TargetInvocationException { InnerException: { } inner }) result.Exception = inner;
         return result;
+    }
+}
+
+// CommandResult<T>.Log copies the result to the system clipboard inside its trace line, for every
+// command that answers anything but text. On a server that's the clipboard of the machine it runs
+// on. This writes the same line without the copy.
+[HarmonyPatch]
+public static class CommandResultClipboardPatch
+{
+    private static readonly NLog.Logger Logger = (NLog.Logger)AccessTools.Field(typeof(CommandResult), "logger").GetValue(null);
+
+    private static MethodBase TargetMethod() =>
+        AccessTools.Method(AccessTools.Method(typeof(CommandService), nameof(CommandService.HandleMatchedCommand))
+            .GetCustomAttribute<AsyncStateMachineAttribute>().StateMachineType, "MoveNext");
+
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code)
+    {
+        var log = AccessTools.Method(typeof(CommandResult), nameof(CommandResult.Log));
+        var replaced = 0;
+        foreach (var instruction in code)
+        {
+            if (instruction.Calls(log))
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = AccessTools.Method(typeof(CommandResultClipboardPatch), nameof(Log));
+                replaced++;
+            }
+            yield return instruction;
+        }
+        if (replaced == 0) TavernLogger.Warn("Console results still go to the clipboard: CommandService.HandleMatchedCommand no longer calls CommandResult.Log");
+    }
+
+    public static void Log(CommandResult result)
+    {
+        var type = result.GetType();
+        while (type != null && !(type.IsGenericType && type.GetGenericTypeDefinition() == typeof(CommandResult<>))) type = type.BaseType;
+        if (type == null || type.GetGenericArguments()[0] == typeof(string) || result.Command?.IsLoggingValueAsTable == true)
+        {
+            result.Log();
+            return;
+        }
+        Logger.Trace(() => JsonConvert.SerializeObject(type.GetProperty("Result").GetValue(result)));
     }
 }
