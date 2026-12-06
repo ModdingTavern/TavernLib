@@ -5,6 +5,7 @@ using MelonLoader;
 using MonoMod.RuntimeDetour;
 using TavernLib.Backend;
 using TavernLib.Backend.Api;
+using TavernLib.Backend.Mods;
 using TavernLib.Backend.RemoteConsole;
 using TavernLib.Backend.Server;
 using TavernLib.Debugging;
@@ -90,6 +91,19 @@ public class Tavern : MelonPlugin
                 ConsoleAuth.EnsureOwnerToken();
                 ConsoleTokenPatches.Start();
 
+                // Before TavernManager, whose listener answers from Mods/, and the log-archive timer, whose first
+                // tick gives up for good if NLog's target isn't up 10 s later.
+                if (CommandLineArguments.Contains(TavernArgs.DontManageAuth))
+                {
+                    if (CommandLineArguments.Contains(TavernArgs.ModsListFile))
+                        TavernLogger.Warn("mod reconcile: ignoring /modlist, since /launcherauth means the launcher manages Mods/ for this server.");
+                }
+                else if (CommandLineArguments.TryGetNextArguments(TavernArgs.ModsListFile, 1, out var modListArgs))
+                    ModReconciler.ReconcileModList(modListArgs[0]);
+
+                // After reconcile, so what loads is what it left on disk.
+                MelonModFolders.SyncForBoot(serverProcess: true);
+
                 if (!CommandLineArguments.Contains(TavernArgs.DontManageAuth)) StartLogArchiveTimer();
 
                 TavernServices.AddService(new TavernManager());
@@ -97,6 +111,11 @@ public class Tavern : MelonPlugin
 
                 // Servers run through TavernLauncher are backed up by the launcher itself
                 if (!CommandLineArguments.Contains(TavernArgs.DontManageAuth)) ServerBackup.Start();
+            }
+            else
+            {
+                MelonModFolders.SyncForBoot(serverProcess: false);
+                JoinRejectionRecorder.InitQuickJoin();
             }
             
             // Client & Server Services
