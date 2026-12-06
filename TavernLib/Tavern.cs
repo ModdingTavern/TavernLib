@@ -32,11 +32,13 @@ public class Tavern : MelonPlugin
 
     public override void OnInitializeMelon()
     {
+        AltaCutoff.Apply(HarmonyInstance);
         Alta.Console.CommandService.CommandCollection.Collect(Assembly.GetExecutingAssembly());
     }
 
     public override void OnLateInitializeMelon()
     {
+        AltaCutoff.SwitchOffUnityAnalytics();
         SetupSelectionFixPatch();
         GameCommandPatches.Apply(HarmonyInstance);
     }
