@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net;
@@ -10,8 +11,11 @@ using Alta.Networking.Servers;
 using Alta.NetworkingTransport.Kcp;
 using Alta.Serialization;
 using HarmonyLib;
+using MelonLoader.Utils;
+using Newtonsoft.Json;
 using TavernLib.Backend.Api;
 using TavernLib.Backend.Auth;
+using TavernLib.Backend.Mods;
 using TavernLib.Backend.Server.Configs;
 using TavernLib.Services;
 
@@ -39,13 +43,24 @@ public static class PlayerJoinFilter
             TavernLogger.Msg("User passed flycam check, checking for valid account token");
             if (!await FilterInvalidTokens(connection, stream)) return;
 
-            TavernLogger.Msg("User passed token check, moving onto vanilla check");
+            TavernLogger.Msg("User passed token check, checking mod parity");
+            if (!await FilterModParity(connection, stream)) return;
+
+            TavernLogger.Msg("User passed mod parity check, moving onto vanilla check");
             ServerHandler.Current.playerJoinHandler.CheckApproved(connection, stream);
         }
         catch (Exception e)
         {
             TavernLogger.Error($"Error when filtering join request! {e}");
-            await ServerPlayerConnectionHandlerOld.PlayerDenied(connection, "Error when checking authenticity");
+            // Nothing may escape an async void handler: it would take the process down.
+            try
+            {
+                await ServerPlayerConnectionHandlerOld.PlayerDenied(connection, "Error when checking authenticity");
+            }
+            catch (Exception denyError)
+            {
+                TavernLogger.Error($"Couldn't deny the join either: {denyError}");
+            }
         }
     }
 
@@ -141,6 +156,42 @@ public static class PlayerJoinFilter
         }
 
         return null;
+    }
+
+    private static async Task<bool> FilterModParity(Connection connection, Stream stream)
+    {
+        List<ModParity.RequiredMod> mismatches;
+        Dictionary<string, string> clientMods;
+        try
+        {
+            var (_, serverMods, _) = ModHandshake.Snapshot(MelonEnvironment.GameRootDirectory);
+            if (!serverMods.Any(ModParity.BlocksClaimless)) return true;
+
+            using var readingStream = stream.Clone() as Stream;
+            var requestJoinMessage = new RequestJoinMessage();
+            requestJoinMessage.Serialize(connection, readingStream);
+
+            // The token passed FilterInvalidTokens, so this is their account. The mod list came over the
+            // handshake: in the join token it outgrows the game's join message.
+            var token = JWTUtility.CreateFromString(requestJoinMessage.UserCredentials, true);
+            var username = token.Claims.First(claim => claim.Type == "Username").Value;
+            var users = TavernServices.GetService<TavernManager>().UserConfig.Read().Users;
+            clientMods = users.TryGetValue(username.ToLowerInvariant(), out var user) ? user?.Mods : null;
+            mismatches = ModParity.CheckJoin(serverMods, clientMods);
+        }
+        catch (Exception e)
+        {
+            // Let through, loudly: parity is defense in depth and the player can't fix a fault on this end.
+            TavernLogger.Error($"Error in FilterModParity for {AddressOf(connection)}; skipping parity check for this join. {e}");
+            return true;
+        }
+
+        if (mismatches.Count == 0) return true;
+
+        TavernLogger.Warn($"User at {AddressOf(connection)} rejected for mod mismatch"
+            + (clientMods == null ? " (no mod list sent)" : "") + $": {JsonConvert.SerializeObject(mismatches)}");
+        await ServerPlayerConnectionHandlerOld.PlayerDenied(connection, ModParity.RefusalReason(mismatches));
+        return false;
     }
 
     private static async Task<bool> FilterFlyCam(Connection connection, Stream stream)
